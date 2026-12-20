@@ -68,6 +68,7 @@ jobs:
           HideLabels_FILES = Tweak.x
           HideLabels_FRAMEWORKS = UIKit
           HideLabels_LDFLAGS += -Wl,-ld_classic
+           -Wl,-undefined,dynamic_lookup
           HideLabels_CFLAGS = -Wno-deprecated-module-dot-map -Wno-error=deprecated-module-dot-map
 
           include $(THEOS_MAKE_PATH)/tweak.mk
