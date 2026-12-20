@@ -1,0 +1,107 @@
+name: Build tweak
+
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Install tools
+        run: brew install ldid dpkg
+
+      - name: Install Theos and old iOS SDKs
+        run: |
+          git clone --recursive --depth=1 https://github.com/theos/theos.git "$HOME/theos"
+          rm -rf "$HOME/theos/sdks"
+          git clone --depth=1 https://github.com/theos/sdks.git "$HOME/theos/sdks"
+          ls "$HOME/theos/sdks"
+
+      - name: Write tweak files
+        run: |
+          mkdir tweak && cd tweak
+          cat > Tweak.x <<'EOF'
+          #import <UIKit/UIKit.h>
+
+          @interface SBIconView : UIView
+          @end
+
+          %hook SBIconView
+          - (void)layoutSubviews {
+              %orig;
+              for (UIView *v in self.subviews) {
+                  NSString *n = NSStringFromClass([v class]);
+                  if ([n rangeOfString:@"Label"].location != NSNotFound) {
+                      v.hidden = YES;
+                      v.alpha = 0;
+                  }
+              }
+          }
+          %end
+          EOF
+          cat > HideLabels.plist <<'EOF'
+          { Filter = { Bundles = ( "com.apple.springboard" ); }; }
+          EOF
+          cat > control <<'EOF'
+          Package: com.legacy.hidelabels
+          Name: HideLabels
+          Depends: mobilesubstrate
+          Version: 0.0.1
+          Architecture: iphoneos-arm
+          Description: Hides icon labels on the home screen
+          Maintainer: you
+          Author: you
+          Section: Tweaks
+          EOF
+          cat > Makefile <<'EOF'
+          export ARCHS = armv7
+          export TARGET = iphone:clang:SDKVER_PLACEHOLDER:9.0
+          INSTALL_TARGET_PROCESSES = SpringBoard
+
+          include $(THEOS)/makefiles/common.mk
+
+          TWEAK_NAME = HideLabels
+          HideLabels_FILES = Tweak.x
+          HideLabels_FRAMEWORKS = UIKit
+          HideLabels_LDFLAGS += -Wl,-ld_classic
+
+          include $(THEOS_MAKE_PATH)/tweak.mk
+          EOF
+
+      - name: Build
+        run: |
+          export THEOS="$HOME/theos"
+          cd tweak
+          SDKVER=""
+          for v in 11.2 11.0 10.3 9.3; do
+            if [ -d "$THEOS/sdks/iPhoneOS$v.sdk" ]; then SDKVER=$v; break; fi
+          done
+          if [ -z "$SDKVER" ]; then echo "No suitable SDK found"; ls "$THEOS/sdks"; exit 1; fi
+          echo "Using SDK $SDKVER"
+          sed -i '' "s/SDKVER_PLACEHOLDER/$SDKVER/" Makefile
+          make package FINALPACKAGE=1
+
+      - name: Repack with gzip (old dpkg on iOS 9)
+        run: |
+          cd tweak/packages
+          DEB=$(ls *.deb | head -n1)
+          mkdir x
+          dpkg-deb -R "$DEB" x
+          mkdir -p ../../out
+          dpkg-deb -Zgzip --root-owner-group -b x ../../out/hidelabels_0.0.1_iphoneos-arm.deb
+          ls -l ../../out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hidelabels-deb
+          path: out/*.deb
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" out/*.deb --title "Build ${{ github.run_number }}" --notes "Auto build" --repo "${{ github.repository }}"
