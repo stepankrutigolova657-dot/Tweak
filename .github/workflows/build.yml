@@ -67,7 +67,7 @@ jobs:
           TWEAK_NAME = HideLabels
           HideLabels_FILES = Tweak.x
           HideLabels_FRAMEWORKS = UIKit
-          HideLabels_LDFLAGS += -Wl,-ld_classic
+          HideLabels_LDFLAGS += -Wl,-ld_classic \
            -Wl,-undefined,dynamic_lookup
           HideLabels_CFLAGS = -Wno-deprecated-module-dot-map -Wno-error=deprecated-module-dot-map
 
